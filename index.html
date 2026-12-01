@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#102b55">
+<title>TESORERÍA 41 · Lector QR</title>
+<style>
+:root{--navy:#102b55;--gold:#d9ae45;--bg:#f3f6fa;--ink:#172033}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font-family:Arial,sans-serif;color:var(--ink)}
+header{background:var(--navy);color:#fff;padding:20px 16px;border-bottom:4px solid var(--gold)}header h1{margin:0;font-size:22px}header p{margin:6px 0 0;color:#f2d88e}
+main{max-width:620px;margin:18px auto;padding:0 14px}.card{background:#fff;border-radius:15px;padding:18px;margin-bottom:14px;box-shadow:0 2px 10px #102b5512}
+p{line-height:1.45}.muted{color:#64748b;font-size:14px}button{width:100%;padding:15px;border:0;border-radius:10px;background:var(--navy);color:white;font-size:17px;font-weight:bold;margin-top:10px}button.secondary{background:#e8edf5;color:var(--navy)}button:disabled{opacity:.55}video{width:100%;max-height:60vh;object-fit:cover;background:#111;border-radius:12px;margin-top:12px}.status{padding:13px;border-radius:10px;background:#edf3fa;margin-top:12px;white-space:pre-line}.good{background:#e1f1e4;color:#14532d}.bad{background:#fde8e7;color:#991b1b}.hidden{display:none}footer{text-align:center;color:#64748b;font-size:12px;padding:10px 20px}
+</style>
+</head>
+<body>
+<header><h1>TESORERÍA 41</h1><p>Lector QR · Grupo 10 de Junio</p></header>
+<main>
+<section class="card">
+<h2>Control de acceso</h2>
+<p class="muted">Abre la cámara trasera y enfoca el código QR del boleto. La autorización se realiza en TESORERÍA 41.</p>
+<button id="start" type="button">Abrir cámara</button>
+<button id="stop" class="secondary" type="button" disabled>Detener cámara</button>
+<video id="video" autoplay muted playsinline class="hidden"></video>
+<canvas id="canvas" class="hidden"></canvas>
+<div id="status" class="status">Este lector debe abrirse desde el botón de TESORERÍA 41 para devolver el código de forma segura.</div>
+</section>
+</main>
+<footer>No compartas capturas que muestren códigos QR completos.</footer>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script>
+(() => {
+  const video=document.getElementById('video');
+  const canvas=document.getElementById('canvas');
+  const status=document.getElementById('status');
+  const start=document.getElementById('start');
+  const stop=document.getElementById('stop');
+  let stream=null, frame=0, busy=false, sent=false;
+  function say(message,kind=''){status.textContent=message;status.className='status '+kind;}
+  function stopCamera(){if(frame)cancelAnimationFrame(frame);frame=0;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}video.pause();video.srcObject=null;video.classList.add('hidden');start.disabled=false;stop.disabled=true;}
+  async function startCamera(){
+    if(stream)return;
+    if(!window.opener||window.opener.closed){say('Abre este lector desde el botón de TESORERÍA 41. No abras esta dirección directamente.','bad');return;}
+    if(!navigator.mediaDevices?.getUserMedia){say('Este navegador no permite usar la cámara. Abre esta página HTTPS en Safari actualizado.','bad');return;}
+    if(typeof window.jsQR!=='function'){say('No se pudo cargar el lector QR. Comprueba tu conexión a internet y recarga la página.','bad');return;}
+    try{
+      say('Solicitando permiso para usar la cámara…');
+      stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}});
+      video.srcObject=stream;video.classList.remove('hidden');await video.play();start.disabled=true;stop.disabled=false;busy=false;sent=false;say('Cámara activa. Enfoca el QR del boleto.');frame=requestAnimationFrame(scan);
+    }catch(e){stopCamera();let m='No fue posible abrir la cámara.';if(e.name==='NotAllowedError'||e.name==='SecurityError')m='Safari bloqueó el permiso de cámara. Revisa Ajustes del sitio web en Safari y permite Cámara.';else if(e.name==='NotFoundError')m='No se encontró una cámara disponible.';else if(e.name==='NotReadableError')m='La cámara está ocupada por otra aplicación.';say(m+' ('+(e.message||e.name)+')','bad');}
+  }
+  function scan(){
+    if(!stream||busy)return;
+    if(video.readyState>=video.HAVE_ENOUGH_DATA&&video.videoWidth){
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});canvas.width=video.videoWidth;canvas.height=video.videoHeight;ctx.drawImage(video,0,0,canvas.width,canvas.height);
+      const img=ctx.getImageData(0,0,canvas.width,canvas.height);const code=jsQR(img.data,img.width,img.height,{inversionAttempts:'dontInvert'});
+      if(code?.data){const token=String(code.data).trim();if(token&&!sent){busy=true;sent=true;stopCamera();say('QR leído. Enviando a TESORERÍA 41 para validar…');try{window.opener.postMessage({type:'TESORERIA41_QR_SCANNED',token},'*');}catch(e){say('No se pudo comunicar con TESORERÍA 41. Cierra esta ventana y vuelve a abrir el lector desde la aplicación.','bad');}}return;}
+    }
+    frame=requestAnimationFrame(scan);
+  }
+  window.addEventListener('message',ev=>{if(ev.data?.type==='TESORERIA41_QR_RESULT'){say(ev.data.message||'Respuesta recibida de TESORERÍA 41.',ev.data.ok?'good':'bad');sent=false;busy=false;}});
+  start.addEventListener('click',startCamera);stop.addEventListener('click',()=>{stopCamera();say('Cámara detenida.');});
+  window.addEventListener('pagehide',stopCamera);
+})();
+</script>
+</body>
+</html>
